@@ -31,7 +31,9 @@ uploads/
 *.tar.gz
 *.tgz
 *.gz
-*.sql
+banco-*.sql
+backup*.sql
+dump*.sql
 *.dump
 tmp/
 .cache/
@@ -67,6 +69,24 @@ importar(){ # primeira vez: manda o código atual do servidor para o GitHub
   [ -n "$GRANDES" ] && { log $N "✖ arquivos grandes demais: $GRANDES"; git reset -q; return 1; }
   git -c user.name=servidor-herupu -c user.email=deploy@herupusistemas.com.br commit -qm "Estado atual do servidor ($(date '+%F %T'))" --allow-empty
   git push -q herupu HEAD:refs/heads/producao && touch $EST/$N.importado && log $N "✔ código atual enviado ao GitHub (ramo producao)"
+}
+
+completar(){ # envia arquivos que a lista antiga deixava de fora (ex.: schema.sql, migrations)
+  local N=$1 DIR; DIR=$(campo $N 2); cd "$DIR" || return 1
+  [ -f .git/info/exclude ] || return 0
+  grep -vxF '*.sql' .git/info/exclude > /tmp/hd-ex; echo "$EXCLUI" >> /tmp/hd-ex; sort -u /tmp/hd-ex > .git/info/exclude
+  local R; R=$(git ls-remote herupu refs/heads/producao | cut -f1)
+  [ "$R" != "$(git rev-parse HEAD)" ] && { echo "$N: há versão nova esperando no GitHub — rode de novo daqui a 1 minuto"; return 1; }
+  git add -A
+  if git diff --cached --name-only | grep -qE '(^|/)\.env'; then echo "✖ $N: .env no envio — cancelado"; git reset -q; return 1; fi
+  if git grep --cached -lE '\$aact_(prod|hmlg)_[A-Za-z0-9:_=+/-]{30,}|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' >/dev/null 2>&1; then echo "✖ $N: chave dentro do código — cancelado"; git reset -q; return 1; fi
+  git diff --cached --quiet && { echo "✔ $N: nada faltando"; return 0; }
+  local G; G=$(git diff --cached --name-only -z | xargs -0 -r du -k 2>/dev/null | awk '$1>20000{print $2}')
+  [ -n "$G" ] && { echo "✖ $N: arquivos grandes demais: $G"; git reset -q; return 1; }
+  git diff --cached --name-only | sed 's/^/   + /' | head -40
+  echo "$N: enviando $(git diff --cached --name-only | wc -l) arquivo(s) que faltavam"
+  git -c user.name=servidor-herupu -c user.email=deploy@herupusistemas.com.br commit -qm "Arquivos que faltavam do servidor ($(date '+%F %T'))"
+  git push -q herupu HEAD:refs/heads/producao && echo "✔ $N: completo no GitHub"
 }
 
 marca(){ # tag no GitHub para o Claude saber o resultado
@@ -162,5 +182,6 @@ case "$1" in
   verificar) verificar ;;
   status) status ;;
   chaves) chaves ;;
+  completar) shift; exec 9>/var/lock/herupu-deploy.lock; flock 9; for n in ${@:-$(cut -d'|' -f1 $CONF)}; do completar $n; done ;;
   *) echo "uso: herupu-deploy status | chaves | preparar nome:pm2 ..." ;;
 esac
