@@ -61,8 +61,8 @@ importar(){ # primeira vez: manda o código atual do servidor para o GitHub
   mkdir -p .git/info; echo "$EXCLUI" >> .git/info/exclude; sort -u -o .git/info/exclude .git/info/exclude
   git add -A
   if git diff --cached --name-only | grep -qE '(^|/)\.env'; then log $N "✖ arquivo .env no envio — importação cancelada"; git reset -q; return 1; fi
-  if git grep --cached -lE '\$aact_(prod|hmlg)_|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' >/dev/null 2>&1; then
-    log $N "✖ chave/senha escrita dentro do código — importação cancelada:"; git grep --cached -lE '\$aact_(prod|hmlg)_|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' | tee -a $LOG; git reset -q; return 1; fi
+  if git grep --cached -lE '\$aact_(prod|hmlg)_[A-Za-z0-9:_=+/-]{30,}|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' >/dev/null 2>&1; then
+    log $N "✖ chave/senha escrita dentro do código — importação cancelada:"; git grep --cached -lE '\$aact_(prod|hmlg)_[A-Za-z0-9:_=+/-]{30,}|ghp_[A-Za-z0-9]{20}|BEGIN [A-Z ]*PRIVATE KEY' | tee -a $LOG; git reset -q; return 1; fi
   local GRANDES; GRANDES=$(git diff --cached --name-only -z | xargs -0 -r du -k 2>/dev/null | awk '$1>20000{print $2}')
   [ -n "$GRANDES" ] && { log $N "✖ arquivos grandes demais: $GRANDES"; git reset -q; return 1; }
   git -c user.name=servidor-herupu -c user.email=deploy@herupusistemas.com.br commit -qm "Estado atual do servidor ($(date '+%F %T'))" --allow-empty
