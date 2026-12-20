@@ -89,6 +89,27 @@ completar(){ # envia arquivos que a lista antiga deixava de fora (ex.: schema.sq
   git push -q herupu HEAD:refs/heads/producao && echo "✔ $N: completo no GitHub"
 }
 
+novo(){ # novo NOME PM2 — sistema que nasce no GitHub: chave, espera acesso, baixa, instala e liga
+  local N=$1 P=$2 DIR=/var/www/herupu-$1
+  [ -f /root/.ssh/deploy_$N ] || ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/deploy_$N -C "servidor-herupu-$N"
+  grep -q "Host github-$N\$" /root/.ssh/config 2>/dev/null || printf '\nHost github-%s\n  HostName github.com\n  User git\n  IdentityFile /root/.ssh/deploy_%s\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' "$N" "$N" >> /root/.ssh/config
+  chmod 600 /root/.ssh/config
+  local URL="git@github-$N:$DONO/herupu-$N.git"
+  if ! git ls-remote "$URL" >/dev/null 2>&1; then
+    echo "===== COPIE DAQUI ATÉ O FIM E COLE NO CHAT ====="; echo "$N $(cat /root/.ssh/deploy_$N.pub)"; echo "===== FIM ====="
+    echo "Aguardando a chave ser liberada no GitHub (até 20 min)..."
+    local i; for i in $(seq 1 120); do git ls-remote "$URL" >/dev/null 2>&1 && break; sleep 10; done
+    git ls-remote "$URL" >/dev/null 2>&1 || { echo "✖ $N: sem acesso ao GitHub ainda. Rode o mesmo comando de novo depois."; return 1; }
+  fi
+  echo "✔ $N: acesso liberado"
+  if [ ! -d "$DIR/.git" ]; then
+    [ -e "$DIR" ] && { echo "✖ $DIR já existe sem git — não mexi"; return 1; }
+    git clone -q -b producao -o herupu "$URL" "$DIR" || return 1
+  fi
+  bash "$DIR/install.sh" || return 1
+  preparar "$N" "$P" && touch $EST/$N.importado && echo "✔ $N: ligado à atualização automática"
+}
+
 marca(){ # tag no GitHub para o Claude saber o resultado
   local N=$1 R=$2 MSG=$3 DIR; DIR=$(campo $N 2)
   local T="deploy-$(date +%Y%m%d-%H%M%S)-$R"
@@ -182,6 +203,7 @@ case "$1" in
   verificar) verificar ;;
   status) status ;;
   chaves) chaves ;;
+  novo) novo "${2%%:*}" "${2##*:}" ;;
   completar) shift; exec 9>/var/lock/herupu-deploy.lock; flock 9; for n in ${@:-$(cut -d'|' -f1 $CONF)}; do completar $n; done ;;
-  *) echo "uso: herupu-deploy status | chaves | preparar nome:pm2 ..." ;;
+  *) echo "uso: herupu-deploy status | chaves | preparar nome:pm2 ... | novo nome:pm2 | completar [nome]" ;;
 esac
